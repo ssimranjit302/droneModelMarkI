@@ -1,0 +1,1651 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ENORD INSPECTOR LITE — 3D Viewer</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Share+Tech+Mono&display=swap');
+
+  :root {
+    --bg: #080c10;
+    --surface: #0d1318;
+    --panel: #111920;
+    --border: #1a2830;
+    --accent: #00b4d8;
+    --accent2: #0077b6;
+    --accent-glow: rgba(0,180,216,0.35);
+    --text: #c8d8e8;
+    --text-dim: #5a7a8a;
+    --gold: #c98b2a;
+    --warn: #ff6b35;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Share Tech Mono', monospace;
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* Header */
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 28px;
+    border-bottom: 1px solid var(--border);
+    background: rgba(8,12,16,0.95);
+    backdrop-filter: blur(10px);
+    z-index: 100;
+    position: relative;
+  }
+
+  .logo {
+    font-family: 'Orbitron', monospace;
+    font-weight: 900;
+    font-size: 13px;
+    letter-spacing: 4px;
+    color: var(--accent);
+    text-shadow: 0 0 18px var(--accent-glow);
+  }
+
+  .model-tag {
+    font-family: 'Orbitron', monospace;
+    font-size: 11px;
+    color: var(--text-dim);
+    letter-spacing: 3px;
+  }
+
+  .status-row {
+    display: flex;
+    gap: 16px;
+    align-items: center;
+  }
+
+  .dot {
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: #22cc55;
+    box-shadow: 0 0 8px #22cc55;
+    animation: pulse 2s ease-in-out infinite;
+  }
+
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+
+  .status-label { font-size: 10px; color: var(--text-dim); letter-spacing: 2px; }
+
+  /* Main layout */
+  main {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 60px 1fr 220px;
+    overflow: hidden;
+  }
+
+  /* Side toolbar */
+  .toolbar {
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 20px 0;
+    gap: 6px;
+    background: var(--surface);
+  }
+
+  .tool-btn {
+    width: 38px; height: 38px;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--text-dim);
+    cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 15px;
+    transition: all 0.2s;
+    clip-path: polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 6px 100%, 0 calc(100% - 6px));
+  }
+
+  .tool-btn:hover, .tool-btn.active {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: rgba(0,180,216,0.08);
+    box-shadow: 0 0 12px rgba(0,180,216,0.2);
+  }
+
+  .tool-divider {
+    width: 30px; height: 1px;
+    background: var(--border);
+    margin: 8px 0;
+  }
+
+  /* Canvas */
+  #canvas-wrap {
+    position: relative;
+    overflow: hidden;
+    background: radial-gradient(ellipse at 50% 40%, #0d1e2a 0%, #080c10 70%);
+  }
+
+  canvas { display: block; width: 100%; height: 100%; }
+
+  /* Grid overlay */
+  #canvas-wrap::before {
+    content: '';
+    position: absolute; inset: 0;
+    background-image:
+      linear-gradient(rgba(0,180,216,0.04) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0,180,216,0.04) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+    z-index: 1;
+  }
+
+  /* Corner brackets */
+  .corner { position: absolute; width: 20px; height: 20px; z-index: 2; pointer-events: none; }
+  .corner-tl { top: 16px; left: 16px; border-top: 2px solid var(--accent); border-left: 2px solid var(--accent); }
+  .corner-tr { top: 16px; right: 16px; border-top: 2px solid var(--accent); border-right: 2px solid var(--accent); }
+  .corner-bl { bottom: 16px; left: 16px; border-bottom: 2px solid var(--accent); border-left: 2px solid var(--accent); }
+  .corner-br { bottom: 16px; right: 16px; border-bottom: 2px solid var(--accent); border-right: 2px solid var(--accent); }
+
+  /* Overlay HUD */
+  .hud-label {
+    position: absolute;
+    font-size: 10px;
+    color: var(--text-dim);
+    letter-spacing: 2px;
+    pointer-events: none;
+    z-index: 3;
+  }
+
+  .hud-tl { top: 20px; left: 44px; }
+  .hud-br { bottom: 20px; right: 44px; text-align: right; }
+
+  #coords-display {
+    position: absolute;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 10px;
+    color: rgba(0,180,216,0.5);
+    letter-spacing: 2px;
+    z-index: 3;
+    pointer-events: none;
+  }
+
+  /* Info panel */
+  .info-panel {
+    background: var(--surface);
+    border-left: 1px solid var(--border);
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+  }
+
+  .panel-section {
+    border-bottom: 1px solid var(--border);
+    padding: 16px 16px 12px;
+  }
+
+  .panel-title {
+    font-family: 'Orbitron', monospace;
+    font-size: 9px;
+    letter-spacing: 3px;
+    color: var(--accent);
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .panel-title::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--border);
+  }
+
+  .spec-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 7px;
+  }
+
+  .spec-key {
+    font-size: 9px;
+    color: var(--text-dim);
+    letter-spacing: 1px;
+  }
+
+  .spec-val {
+    font-size: 10px;
+    color: var(--text);
+    font-family: 'Orbitron', monospace;
+  }
+
+  .spec-val.accent { color: var(--accent); }
+  .spec-val.gold { color: var(--gold); }
+
+  /* View preset buttons */
+  .view-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+
+  .view-btn {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    color: var(--text-dim);
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 9px;
+    letter-spacing: 1px;
+    padding: 7px 4px;
+    cursor: pointer;
+    transition: all 0.2s;
+    text-align: center;
+  }
+
+  .view-btn:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: rgba(0,180,216,0.07);
+  }
+
+  /* Part highlight list */
+  .part-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 0;
+    cursor: pointer;
+    transition: color 0.2s;
+  }
+
+  .part-item:hover { color: var(--accent); }
+
+  .part-dot {
+    width: 5px; height: 5px;
+    border-radius: 50%;
+  }
+
+  .part-name { font-size: 10px; letter-spacing: 1px; }
+
+  /* Animation controls */
+  .anim-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+    cursor: pointer;
+  }
+
+  .toggle-track {
+    width: 32px; height: 16px;
+    background: var(--border);
+    border-radius: 8px;
+    position: relative;
+    transition: background 0.3s;
+  }
+
+  .toggle-track.on { background: var(--accent2); }
+
+  .toggle-thumb {
+    position: absolute;
+    top: 2px; left: 2px;
+    width: 12px; height: 12px;
+    border-radius: 50%;
+    background: #fff;
+    transition: left 0.3s;
+  }
+
+  .toggle-track.on .toggle-thumb { left: 18px; }
+
+  /* Rotation ring */
+  #rotation-ring {
+    position: absolute;
+    bottom: 50px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    z-index: 3;
+    pointer-events: none;
+  }
+
+  .ring-label {
+    font-size: 9px;
+    color: rgba(0,180,216,0.4);
+    letter-spacing: 2px;
+  }
+
+  /* Scrollbar */
+  .info-panel::-webkit-scrollbar { width: 4px; }
+  .info-panel::-webkit-scrollbar-track { background: var(--surface); }
+  .info-panel::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+  /* Bottom bar */
+  footer {
+    border-top: 1px solid var(--border);
+    padding: 7px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: var(--surface);
+    font-size: 9px;
+    color: var(--text-dim);
+    letter-spacing: 1.5px;
+  }
+
+  .footer-right { display: flex; gap: 20px; }
+
+  #fps-display { color: var(--accent); font-family: 'Orbitron', monospace; }
+
+  /* Component label badges */
+  .comp-label {
+    position: absolute;
+    left: 0; top: 0;
+    font-family: 'Orbitron', monospace;
+    font-size: 8px;
+    letter-spacing: 1.5px;
+    color: #fff;
+    background: rgba(0,0,0,0.82);
+    border: 1px solid var(--accent);
+    padding: 3px 8px;
+    pointer-events: none;
+    z-index: 10;
+    white-space: nowrap;
+    border-radius: 2px;
+    box-shadow: 0 0 8px rgba(0,180,216,0.3);
+    will-change: transform;
+  }
+  .comp-label .dot {
+    display: inline-block;
+    width: 5px; height: 5px;
+    border-radius: 50%;
+    background: var(--accent);
+    margin-right: 5px;
+    vertical-align: middle;
+  }
+  #leader-canvas {
+    position: absolute;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    pointer-events: none;
+    z-index: 9;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">ENORD</div>
+  <div class="model-tag">INSPECTOR LITE // 3D INTERACTIVE VIEWER</div>
+  <div class="status-row">
+    <div class="dot"></div>
+    <div class="status-label">SYSTEM ONLINE</div>
+  </div>
+</header>
+
+<main>
+  <!-- Toolbar -->
+  <div class="toolbar">
+    <button class="tool-btn active" id="btn-rotate" title="Rotate">⟳</button>
+    <button class="tool-btn" id="btn-pan" title="Pan">✥</button>
+    <button class="tool-btn" id="btn-zoom-in" title="Zoom In">+</button>
+    <button class="tool-btn" id="btn-zoom-out" title="Zoom Out">−</button>
+    <div class="tool-divider"></div>
+    <button class="tool-btn" id="btn-reset" title="Reset View">⌖</button>
+    <button class="tool-btn" id="btn-wireframe" title="Wireframe">⬡</button>
+    <button class="tool-btn" id="btn-explode" title="Explode View">✦</button>
+    <div class="tool-divider"></div>
+    <button class="tool-btn" id="btn-screenshot" title="Screenshot">⬡</button>
+  </div>
+
+  <!-- 3D Canvas -->
+  <div id="canvas-wrap">
+    <div class="corner corner-tl"></div>
+    <div class="corner corner-tr"></div>
+    <div class="corner corner-bl"></div>
+    <div class="corner corner-br"></div>
+    <div class="hud-label hud-tl">AZIMUTH: <span id="hud-az">000°</span></div>
+    <div class="hud-label hud-br">ELEVATION: <span id="hud-el">00°</span></div>
+    <div id="coords-display">DRAG TO ROTATE · SCROLL TO ZOOM · RIGHT DRAG TO PAN</div>
+    <canvas id="droneCanvas"></canvas>
+    <canvas id="leader-canvas"></canvas>
+    <div id="labels-container"></div>
+  </div>
+
+  <!-- Info Panel -->
+  <div class="info-panel">
+    <div class="panel-section">
+      <div class="panel-title">SPECIFICATIONS</div>
+      <div class="spec-row"><span class="spec-key">PLATFORM</span><span class="spec-val accent">QUADCOPTER</span></div>
+      <div class="spec-row"><span class="spec-key">WEIGHT</span><span class="spec-val">~2.0 KG</span></div>
+      <div class="spec-row"><span class="spec-key">DIAGONAL</span><span class="spec-val">~475 MM</span></div>
+      <div class="spec-row"><span class="spec-key">MOTORS</span><span class="spec-val gold">4× BLDC</span></div>
+      <div class="spec-row"><span class="spec-key">PROPELLERS</span><span class="spec-val">9.5" CF</span></div>
+      <div class="spec-row"><span class="spec-key">FRAME</span><span class="spec-val">CARBON FIBER</span></div>
+      <div class="spec-row"><span class="spec-key">IP RATING</span><span class="spec-val accent">IP54</span></div>
+      <div class="spec-row"><span class="spec-key">FLIGHT TIME</span><span class="spec-val">~35 MIN</span></div>
+    </div>
+
+    <div class="panel-section">
+      <div class="panel-title">VIEWS</div>
+      <div class="view-grid">
+        <button class="view-btn" onclick="setView('front')">FRONT</button>
+        <button class="view-btn" onclick="setView('rear')">REAR</button>
+        <button class="view-btn" onclick="setView('top')">TOP</button>
+        <button class="view-btn" onclick="setView('side')">SIDE</button>
+        <button class="view-btn" onclick="setView('iso')">ISO</button>
+        <button class="view-btn" onclick="setView('bottom')">BOTTOM</button>
+      </div>
+    </div>
+
+    <div class="panel-section">
+      <div class="panel-title">COMPONENTS</div>
+      <div class="part-item" onclick="highlightPart('body')">
+        <div class="part-dot" style="background:#00b4d8"></div>
+        <div class="part-name">MAIN BODY</div>
+      </div>
+      <div class="part-item" onclick="highlightPart('arms')">
+        <div class="part-dot" style="background:#c98b2a"></div>
+        <div class="part-name">CF ARMS (×4)</div>
+      </div>
+      <div class="part-item" onclick="highlightPart('motors')">
+        <div class="part-dot" style="background:#ff6b35"></div>
+        <div class="part-name">MOTORS (×4)</div>
+      </div>
+      <div class="part-item" onclick="highlightPart('props')">
+        <div class="part-dot" style="background:#22cc55"></div>
+        <div class="part-name">PROPELLERS (×4)</div>
+      </div>
+      <div class="part-item" onclick="highlightPart('antennas')">
+        <div class="part-dot" style="background:#9b59b6"></div>
+        <div class="part-name">ANTENNAS</div>
+      </div>
+      <div class="part-item" onclick="highlightPart('powerbank')">
+        <div class="part-dot" style="background:#00cc44"></div>
+        <div class="part-name">POWER BANK</div>
+      </div>
+      <div class="part-item" onclick="highlightPart('siggen')">
+        <div class="part-dot" style="background:#3366ff"></div>
+        <div class="part-name">SIGNAL GENERATOR</div>
+      </div>
+      <div class="part-item" onclick="highlightPart('probe')">
+        <div class="part-dot" style="background:#cc6600"></div>
+        <div class="part-name">PROBE + WAVEGUIDE</div>
+      </div>
+      <div class="part-item" onclick="highlightPart('battery')">
+        <div class="part-dot" style="background:#ffcc00"></div>
+        <div class="part-name">6S LIPO BATTERY</div>
+      </div>
+      <div class="part-item" onclick="highlightPart('fc')">
+        <div class="part-dot" style="background:#ff4488"></div>
+        <div class="part-name">FLIGHT CONTROLLER</div>
+      </div>
+      <div class="part-item" onclick="highlightPart('imu')">
+        <div class="part-dot" style="background:#00ff88"></div>
+        <div class="part-name">IMU (MPU6050)</div>
+      </div>
+      <div class="part-item" onclick="highlightPart('mag')">
+        <div class="part-dot" style="background:#ff8844"></div>
+        <div class="part-name">MAGNETOMETER</div>
+      </div>
+      <div class="part-item" onclick="highlightPart('baro')">
+        <div class="part-dot" style="background:#44aaff"></div>
+        <div class="part-name">BAROMETER</div>
+      </div>
+      <div class="part-item" onclick="highlightPart('escs')">
+        <div class="part-dot" style="background:#aa66cc"></div>
+        <div class="part-name">ESCs (×4)</div>
+      </div>
+      <div class="part-item" onclick="highlightPart('none')">
+        <div class="part-dot" style="background:#5a7a8a"></div>
+        <div class="part-name">CLEAR</div>
+      </div>
+    </div>
+
+    <div class="panel-section">
+      <div class="panel-title">ANIMATION</div>
+      <div class="anim-toggle" onclick="togglePropSpin()">
+        <span style="font-size:10px;letter-spacing:1px">PROP SPIN</span>
+        <div class="toggle-track on" id="toggle-props"><div class="toggle-thumb"></div></div>
+      </div>
+      <div class="anim-toggle" onclick="toggleAutoRotate()">
+        <span style="font-size:10px;letter-spacing:1px">AUTO ROTATE</span>
+        <div class="toggle-track on" id="toggle-autorot"><div class="toggle-thumb"></div></div>
+      </div>
+      <div class="anim-toggle" onclick="toggleLEDs()">
+        <span style="font-size:10px;letter-spacing:1px">LED PULSE</span>
+        <div class="toggle-track on" id="toggle-leds"><div class="toggle-thumb"></div></div>
+      </div>
+      <div class="anim-toggle" onclick="toggleLabels()">
+        <span style="font-size:10px;letter-spacing:1px">LABELS</span>
+        <div class="toggle-track" id="toggle-labels"><div class="toggle-thumb"></div></div>
+      </div>
+    </div>
+
+    <div class="panel-section">
+      <div class="panel-title">DAMS PAYLOAD</div>
+      <div class="spec-row"><span class="spec-key">SIG GEN</span><span class="spec-val accent">104×70×29 MM</span></div>
+      <div class="spec-row"><span class="spec-key">POWER BANK</span><span class="spec-val">104×70×19 MM</span></div>
+      <div class="spec-row"><span class="spec-key">PROBE</span><span class="spec-val">35×15×300 MM</span></div>
+      <div class="spec-row"><span class="spec-key">TOTAL</span><span class="spec-val gold">~775 G</span></div>
+    </div>
+  </div>
+</main>
+
+<footer>
+  <div>ENORD INSPECTOR LITE © 2025 — 3D INTERACTIVE MODEL</div>
+  <div class="footer-right">
+    <span><span id="fps-display">60</span> FPS</span>
+    <span>WebGL 2.0</span>
+    <span>THREE.JS r150</span>
+  </div>
+</footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+// ─── Scene Setup ─────────────────────────────────────────────────────────────
+const canvas = document.getElementById('droneCanvas');
+const wrap = document.getElementById('canvas-wrap');
+
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputEncoding = THREE.sRGBEncoding;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.1;
+
+const scene = new THREE.Scene();
+scene.background = null;
+
+const camera = new THREE.PerspectiveCamera(45, 1, 0.01, 100);
+camera.position.set(0.8, 0.5, 0.8);
+camera.lookAt(0, 0, 0);
+
+function resize() {
+  const w = wrap.clientWidth, h = wrap.clientHeight;
+  renderer.setSize(w, h);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+resize();
+window.addEventListener('resize', resize);
+
+// ─── Materials ────────────────────────────────────────────────────────────────
+const matBody = new THREE.MeshStandardMaterial({
+  color: 0x1a1f24, roughness: 0.3, metalness: 0.7
+});
+
+const matCF = new THREE.MeshStandardMaterial({
+  color: 0x0f1318, roughness: 0.4, metalness: 0.8
+});
+
+const matArm = new THREE.MeshStandardMaterial({
+  color: 0x101518, roughness: 0.35, metalness: 0.9
+});
+
+const matMotor = new THREE.MeshStandardMaterial({
+  color: 0x1c1c1c, roughness: 0.2, metalness: 0.95
+});
+
+const matProp = new THREE.MeshStandardMaterial({
+  color: 0x111416, roughness: 0.5, metalness: 0.6, side: THREE.DoubleSide
+});
+
+const matAccent = new THREE.MeshStandardMaterial({
+  color: 0x0088cc, roughness: 0.1, metalness: 0.5,
+  emissive: 0x0088cc, emissiveIntensity: 1.2
+});
+
+const matGold = new THREE.MeshStandardMaterial({
+  color: 0xc98b2a, roughness: 0.2, metalness: 0.9,
+  emissive: 0x7a5010, emissiveIntensity: 0.3
+});
+
+const matGlass = new THREE.MeshStandardMaterial({
+  color: 0x112233, roughness: 0.05, metalness: 0.1,
+  transparent: true, opacity: 0.82
+});
+
+const matRubber = new THREE.MeshStandardMaterial({
+  color: 0x0a0d10, roughness: 0.9, metalness: 0.05
+});
+
+const matAntenna = new THREE.MeshStandardMaterial({
+  color: 0x151a1f, roughness: 0.6, metalness: 0.5
+});
+
+// ─── Drone Group ──────────────────────────────────────────────────────────────
+const droneGroup = new THREE.Group();
+scene.add(droneGroup);
+
+// All parts registry for highlighting
+const partMeshes = { body: [], arms: [], motors: [], props: [], antennas: [], battery: [], fc: [], imu: [], mag: [], baro: [], escs: [], powerbank: [], siggen: [], probe: [] };
+const internalGroups = [];
+
+// ─── Main Body ────────────────────────────────────────────────────────────────
+function buildBody() {
+  const bodyGrp = new THREE.Group();
+
+  // Main chassis
+  const mainBox = new THREE.Mesh(
+    new THREE.BoxGeometry(0.15, 0.065, 0.13),
+    matBody.clone()
+  );
+  mainBox.castShadow = true;
+  mainBox.receiveShadow = true;
+  bodyGrp.add(mainBox);
+  partMeshes.body.push(mainBox);
+
+  // Ribs / layers
+  for (let i = -2; i <= 2; i++) {
+    const rib = new THREE.Mesh(
+      new THREE.BoxGeometry(0.155, 0.003, 0.135),
+      matCF.clone()
+    );
+    rib.position.y = i * 0.010;
+    bodyGrp.add(rib);
+    partMeshes.body.push(rib);
+  }
+
+  // Top plate (carbon fiber)
+  const topPlate = new THREE.Mesh(
+    new THREE.BoxGeometry(0.148, 0.006, 0.128),
+    matCF.clone()
+  );
+  topPlate.position.y = 0.036;
+  bodyGrp.add(topPlate);
+  partMeshes.body.push(topPlate);
+
+  // Bottom plate
+  const botPlate = new THREE.Mesh(
+    new THREE.BoxGeometry(0.140, 0.004, 0.120),
+    matCF.clone()
+  );
+  botPlate.position.y = -0.036;
+  bodyGrp.add(botPlate);
+  partMeshes.body.push(botPlate);
+
+  // Side chamfers
+  const sideDetail = new THREE.Mesh(
+    new THREE.BoxGeometry(0.005, 0.045, 0.11),
+    matBody.clone()
+  );
+  sideDetail.position.set(0.077, 0, 0);
+  bodyGrp.add(sideDetail);
+
+  const sideDetail2 = sideDetail.clone();
+  sideDetail2.position.set(-0.077, 0, 0);
+  bodyGrp.add(sideDetail2);
+
+  // LED strip front
+  const ledFront = new THREE.Mesh(
+    new THREE.BoxGeometry(0.08, 0.005, 0.004),
+    matAccent.clone()
+  );
+  ledFront.position.set(0, 0.005, 0.067);
+  bodyGrp.add(ledFront);
+  partMeshes.body.push(ledFront);
+
+  // LED strip side
+  const ledSide = new THREE.Mesh(
+    new THREE.BoxGeometry(0.004, 0.005, 0.035),
+    matAccent.clone()
+  );
+  ledSide.position.set(0.076, 0.005, 0);
+  bodyGrp.add(ledSide);
+
+  const ledSide2 = ledSide.clone();
+  ledSide2.position.set(-0.076, 0.005, 0);
+  bodyGrp.add(ledSide2);
+
+  // Ventilation slots on bottom
+  for (let i = -3; i <= 3; i++) {
+    const slot = new THREE.Mesh(
+      new THREE.BoxGeometry(0.10, 0.003, 0.005),
+      new THREE.MeshStandardMaterial({ color: 0x050708, roughness: 0.9 })
+    );
+    slot.position.set(0, -0.033, i * 0.014);
+    bodyGrp.add(slot);
+  }
+
+  // Connectors / ports
+  const port = new THREE.Mesh(
+    new THREE.BoxGeometry(0.020, 0.010, 0.005),
+    new THREE.MeshStandardMaterial({ color: 0x050708, roughness: 0.9 })
+  );
+  port.position.set(-0.05, -0.01, 0.067);
+  bodyGrp.add(port);
+
+  droneGroup.add(bodyGrp);
+}
+
+// ─── Arms ────────────────────────────────────────────────────────────────────
+const armGroups = [];
+
+function buildArm(angle, idx) {
+  const armGrp = new THREE.Group();
+  const rad = (angle * Math.PI) / 180;
+
+  // Arm tube - carbon fiber tube spanning body edge to motor
+  const R = 0.237;       // motor-to-center (must match buildMotorProp)
+  const bodyOfs = 0.04;  // where arm exits body
+  const armLen = R - bodyOfs; // tube length to reach motor
+  const arm = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.008, 0.009, armLen, 8),
+    matArm.clone()
+  );
+  arm.rotation.z = Math.PI / 2;
+  arm.position.x = bodyOfs + armLen / 2;
+  arm.castShadow = true;
+  armGrp.add(arm);
+  partMeshes.arms.push(arm);
+
+  // Arm detail rings
+  for (let r = 0; r < 3; r++) {
+    const ring = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.011, 0.011, 0.008, 8),
+      matCF.clone()
+    );
+    ring.rotation.z = Math.PI / 2;
+    ring.position.x = bodyOfs + 0.03 + r * (armLen - 0.06) / 2;
+    armGrp.add(ring);
+  }
+
+  // Arm mount at body junction
+  const mount = new THREE.Mesh(
+    new THREE.BoxGeometry(0.030, 0.028, 0.028),
+    matBody.clone()
+  );
+  mount.position.x = 0.02;
+  armGrp.add(mount);
+  partMeshes.arms.push(mount);
+
+  armGrp.rotation.y = rad;
+  armGrp.position.y = 0.005;
+
+  droneGroup.add(armGrp);
+  armGroups.push(armGrp);
+  return armGrp;
+}
+
+// ─── Motor + Propeller ────────────────────────────────────────────────────────
+const propGroups = [];
+
+function buildMotorProp(angle, dir) {
+  const rad = (angle * Math.PI) / 180;
+  const motorGrp = new THREE.Group();
+  const propGrp = new THREE.Group();
+
+  const R = 0.237; // motor-to-center distance
+
+  // Motor housing outer
+  const motorOuter = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.024, 0.024, 0.024, 16),
+    matMotor.clone()
+  );
+  motorOuter.castShadow = true;
+  motorGrp.add(motorOuter);
+  partMeshes.motors.push(motorOuter);
+
+  // Motor housing inner
+  const motorInner = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.016, 0.016, 0.027, 16),
+    new THREE.MeshStandardMaterial({ color: 0x0a0d10, roughness: 0.3, metalness: 0.95 })
+  );
+  motorInner.castShadow = true;
+  motorGrp.add(motorInner);
+
+  // Gold winding detail
+  for (let i = 0; i < 6; i++) {
+    const winding = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.018, 0.018, 0.007, 6),
+      matGold.clone()
+    );
+    winding.position.y = -0.005;
+    winding.rotation.y = (i * Math.PI) / 3;
+    motorGrp.add(winding);
+    partMeshes.motors.push(winding);
+  }
+
+  // Motor cap
+  const motorCap = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.018, 0.022, 0.013, 16),
+    matMotor.clone()
+  );
+  motorCap.position.y = 0.019;
+  motorGrp.add(motorCap);
+
+  // Prop hub
+  const hub = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.009, 0.009, 0.012, 8),
+    matProp.clone()
+  );
+  hub.position.y = 0.006;
+  propGrp.add(hub);
+  partMeshes.props.push(hub);
+
+  // 2 propeller blades — 9.5" = 121mm radius
+  for (let b = 0; b < 2; b++) {
+    const blade = new THREE.Group();
+    const bladeShape = new THREE.Shape();
+    bladeShape.moveTo(0, 0);
+    bladeShape.bezierCurveTo(0.015, 0.006, 0.07, 0.022, 0.115, 0.016);
+    bladeShape.bezierCurveTo(0.125, 0.010, 0.130, 0.003, 0.121, 0);
+    bladeShape.bezierCurveTo(0.130, -0.004, 0.125, -0.010, 0.115, -0.010);
+    bladeShape.bezierCurveTo(0.07, -0.013, 0.015, -0.006, 0, 0);
+
+    const extrudeSettings = { depth: 0.003, bevelEnabled: true, bevelSize: 0.001, bevelThickness: 0.001, bevelSegments: 2 };
+    const bladeMesh = new THREE.Mesh(
+      new THREE.ExtrudeGeometry(bladeShape, extrudeSettings),
+      matProp.clone()
+    );
+    bladeMesh.rotation.y = (b * Math.PI);
+    bladeMesh.rotation.z = dir > 0 ? 0.08 : -0.08;
+    bladeMesh.position.y = 0.004;
+    blade.add(bladeMesh);
+    partMeshes.props.push(bladeMesh);
+
+    propGrp.add(blade);
+  }
+
+  // Position motor + prop at motor-to-center radius
+  const px = Math.cos(rad) * R;
+  const pz = -Math.sin(rad) * R;
+
+  motorGrp.position.set(px, 0.005, pz);
+  propGrp.position.set(px, 0.03, pz);
+
+  droneGroup.add(motorGrp);
+  droneGroup.add(propGrp);
+  propGroups.push(propGrp);
+}
+
+// ─── Antennas ────────────────────────────────────────────────────────────────
+function buildAntennas() {
+  // GPS puck on center stalk (tallest, centered)
+  const gpsGrp = new THREE.Group();
+  const gpsBase = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.005, 0.006, 0.010, 8),
+    matBody.clone()
+  );
+  gpsGrp.add(gpsBase);
+  const gpsStem = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.003, 0.004, 0.07, 6),
+    matAntenna.clone()
+  );
+  gpsStem.position.y = 0.040;
+  gpsGrp.add(gpsStem);
+  partMeshes.antennas.push(gpsStem);
+  const gpsDisc = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.018, 0.018, 0.005, 16),
+    new THREE.MeshStandardMaterial({ color: 0x111518, roughness: 0.3, metalness: 0.7 })
+  );
+  gpsDisc.position.y = 0.078;
+  gpsGrp.add(gpsDisc);
+  const gpsTop = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.015, 0.015, 0.004, 16),
+    new THREE.MeshStandardMaterial({ color: 0x1a2530, roughness: 0.2, metalness: 0.5 })
+  );
+  gpsTop.position.y = 0.083;
+  gpsGrp.add(gpsTop);
+  partMeshes.antennas.push(gpsDisc);
+  gpsGrp.position.set(0, 0.038, -0.01);
+  droneGroup.add(gpsGrp);
+
+  // Two comm antennas at rear corners
+  const antPos = [
+    [-0.04, 0.045, -0.04],
+    [ 0.04, 0.045, -0.04],
+  ];
+  antPos.forEach(pos => {
+    const antGrp = new THREE.Group();
+    const base = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.004, 0.005, 0.008, 8),
+      matBody.clone()
+    );
+    antGrp.add(base);
+    const stem = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.002, 0.003, 0.05, 6),
+      matAntenna.clone()
+    );
+    stem.position.y = 0.029;
+    antGrp.add(stem);
+    partMeshes.antennas.push(stem);
+    // Small tip
+    const tip = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.003, 0.002, 0.008, 6),
+      matAntenna.clone()
+    );
+    tip.position.y = 0.058;
+    antGrp.add(tip);
+    antGrp.position.set(...pos);
+    antGrp.rotation.z = pos[0] > 0 ? -0.1 : 0.1; // slight outward angle
+    droneGroup.add(antGrp);
+  });
+}
+
+// ─── DAMS Payload Stack ──────────────────────────────────────────────────────
+function buildPayload() {
+  const bodyBot = -0.036;
+
+  // ── Power Bank (104×70×19mm) — attached below body ──
+  const pbGrp = new THREE.Group();
+  const pb = new THREE.Mesh(
+    new THREE.BoxGeometry(0.104, 0.019, 0.070),
+    new THREE.MeshStandardMaterial({ color: 0x1a1a2e, roughness: 0.5, metalness: 0.4 })
+  );
+  pbGrp.add(pb); partMeshes.powerbank.push(pb);
+  pb.castShadow = true;
+  // Accent edge strip to visually distinguish
+  const pbEdge = new THREE.Mesh(new THREE.BoxGeometry(0.106, 0.002, 0.072),
+    new THREE.MeshStandardMaterial({ color: 0x00cc44, emissive: 0x00aa33, emissiveIntensity: 0.3 }));
+  pbEdge.position.y = -0.009; pbGrp.add(pbEdge); partMeshes.powerbank.push(pbEdge);
+  const usb = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.006, 0.005),
+    new THREE.MeshStandardMaterial({ color: 0x333333, roughness: 0.3, metalness: 0.8 }));
+  usb.position.set(0.053, 0, 0); pbGrp.add(usb);
+  for (let i = 0; i < 4; i++) {
+    const led = new THREE.Mesh(new THREE.BoxGeometry(0.003, 0.002, 0.003),
+      new THREE.MeshStandardMaterial({ color: 0x00ff44, emissive: 0x00ff44, emissiveIntensity: 0.8 }));
+    led.position.set(-0.03 + i * 0.012, 0.010, 0.033); pbGrp.add(led);
+  }
+  const pbMount = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.006, 0.05), matBody.clone());
+  pbMount.position.y = 0.012; pbGrp.add(pbMount);
+  pbGrp.position.set(0, bodyBot - 0.019 / 2, 0);
+  droneGroup.add(pbGrp);
+  internalGroups.push({ grp: pbGrp, explodeY: -0.12, explodeZ: 0.08 });
+
+  const pbBotY = bodyBot - 0.019;
+  const gapY = 0.006; // 6mm visual gap
+
+  // ── Signal Generator (104×70×29mm) — below power bank with gap ──
+  const sgGrp = new THREE.Group();
+  const sg = new THREE.Mesh(
+    new THREE.BoxGeometry(0.104, 0.029, 0.070),
+    new THREE.MeshStandardMaterial({ color: 0x181825, roughness: 0.35, metalness: 0.55 })
+  );
+  sgGrp.add(sg); partMeshes.siggen.push(sg);
+  sg.castShadow = true;
+  // Top accent edge
+  const sgEdge = new THREE.Mesh(new THREE.BoxGeometry(0.106, 0.002, 0.072),
+    new THREE.MeshStandardMaterial({ color: 0x3366ff, emissive: 0x2244cc, emissiveIntensity: 0.3 }));
+  sgEdge.position.y = 0.014; sgGrp.add(sgEdge); partMeshes.siggen.push(sgEdge);
+  const sgPanel = new THREE.Mesh(new THREE.BoxGeometry(0.100, 0.025, 0.002),
+    new THREE.MeshStandardMaterial({ color: 0x101020, roughness: 0.3, metalness: 0.6 }));
+  sgPanel.position.z = 0.036; sgGrp.add(sgPanel); partMeshes.siggen.push(sgPanel);
+  const sma = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.003, 0.008, 8),
+    new THREE.MeshStandardMaterial({ color: 0xccaa00, roughness: 0.2, metalness: 0.9 }));
+  sma.rotation.x = Math.PI / 2; sma.position.set(0.035, 0, 0.039);
+  sgGrp.add(sma); partMeshes.siggen.push(sma);
+  const sgTopY = pbBotY - gapY;
+  sgGrp.position.set(0, sgTopY - 0.029 / 2, 0);
+  droneGroup.add(sgGrp);
+  internalGroups.push({ grp: sgGrp, explodeY: -0.18, explodeZ: -0.08 });
+
+  const sgBotY = sgTopY - 0.029;
+
+  // ── Probe + Waveguide (35×15×200mm) — 2/3 original height ──
+  const probeGrp = new THREE.Group();
+  const wg = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.200, 0.015),
+    new THREE.MeshStandardMaterial({ color: 0x2a2a2a, roughness: 0.3, metalness: 0.8 }));
+  probeGrp.add(wg); partMeshes.probe.push(wg);
+  wg.castShadow = true;
+  const flange = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.006, 0.025),
+    new THREE.MeshStandardMaterial({ color: 0x888888, roughness: 0.2, metalness: 0.9 }));
+  flange.position.y = 0.103; probeGrp.add(flange); partMeshes.probe.push(flange);
+  const probeTip = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.002, 0.020, 8),
+    new THREE.MeshStandardMaterial({ color: 0xccaa00, roughness: 0.2, metalness: 0.95 }));
+  probeTip.position.y = -0.110; probeGrp.add(probeTip); partMeshes.probe.push(probeTip);
+  probeGrp.position.set(0, sgBotY - 0.200 / 2, 0);
+  droneGroup.add(probeGrp);
+  internalGroups.push({ grp: probeGrp, explodeY: -0.20, explodeZ: 0 });
+}
+
+// ─── Landing Legs (attached at body bottom corners, slanted outward) ─────────
+function buildLegs() {
+  // Payload stack: PB(19)+gap(6)+SG(29)+probe(200)=254mm below body(-0.036)
+  // Bottom at y ≈ -0.290. Legs need foot ~20mm below that = -0.310
+  const legTopY = -0.036;  // body bottom
+  const legBotY = -0.310;
+  // Body corners: 150mm wide (±75mm), 130mm deep (±65mm)
+  const corners = [
+    { tx: 0.075, tz: 0.065, bx: 0.12, bz: 0.10 },
+    { tx:-0.075, tz: 0.065, bx:-0.12, bz: 0.10 },
+    { tx: 0.075, tz:-0.065, bx: 0.12, bz:-0.10 },
+    { tx:-0.075, tz:-0.065, bx:-0.12, bz:-0.10 },
+  ];
+
+  corners.forEach(c => {
+    const mx = (c.tx+c.bx)/2, mz = (c.tz+c.bz)/2, my = (legTopY+legBotY)/2;
+    const dx = c.bx-c.tx, dz = c.bz-c.tz, dy = legBotY-legTopY;
+    const len = Math.sqrt(dx*dx+dy*dy+dz*dz);
+
+    const leg = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.005, 0.006, len, 6), matRubber.clone()
+    );
+    leg.position.set(mx, my, mz);
+    leg.lookAt(new THREE.Vector3(c.bx, legBotY, c.bz));
+    leg.rotateX(Math.PI / 2);
+    droneGroup.add(leg);
+    partMeshes.body.push(leg);
+
+    const foot = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.012, 0.012, 0.005, 8), matRubber.clone()
+    );
+    foot.position.set(c.bx, legBotY, c.bz);
+    droneGroup.add(foot);
+  });
+}
+
+// ─── Internal Components (visible in explode view) ─────────────────────────
+function buildInternals() {
+  // 6S LiPo Battery — large rectangular block
+  const battGrp = new THREE.Group();
+  const batt = new THREE.Mesh(
+    new THREE.BoxGeometry(0.085, 0.035, 0.055),
+    new THREE.MeshStandardMaterial({ color: 0x2a2a10, roughness: 0.6, metalness: 0.3 })
+  );
+  battGrp.add(batt); partMeshes.battery.push(batt);
+  // Battery label
+  const battLabel = new THREE.Mesh(
+    new THREE.BoxGeometry(0.06, 0.002, 0.04),
+    new THREE.MeshStandardMaterial({ color: 0xccaa00, roughness: 0.5, emissive: 0x665500, emissiveIntensity: 0.3 })
+  );
+  battLabel.position.y = 0.019;
+  battGrp.add(battLabel); partMeshes.battery.push(battLabel);
+  // XT60 connector
+  const xt60 = new THREE.Mesh(
+    new THREE.BoxGeometry(0.012, 0.015, 0.010),
+    new THREE.MeshStandardMaterial({ color: 0xccaa00, roughness: 0.4 })
+  );
+  xt60.position.set(0.048, 0, 0);
+  battGrp.add(xt60);
+  battGrp.position.set(0, -0.01, 0);
+  droneGroup.add(battGrp);
+  internalGroups.push({ grp: battGrp, explodeY: -0.15, explodeZ: 0 });
+
+  // Flight Controller — PCB board
+  const fcGrp = new THREE.Group();
+  const fcBoard = new THREE.Mesh(
+    new THREE.BoxGeometry(0.045, 0.006, 0.045),
+    new THREE.MeshStandardMaterial({ color: 0x1a3322, roughness: 0.4, metalness: 0.3 })
+  );
+  fcGrp.add(fcBoard); partMeshes.fc.push(fcBoard);
+  // Processor chip
+  const chip = new THREE.Mesh(
+    new THREE.BoxGeometry(0.012, 0.004, 0.012),
+    new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.2, metalness: 0.8 })
+  );
+  chip.position.y = 0.005;
+  fcGrp.add(chip); partMeshes.fc.push(chip);
+  // Connectors
+  for (let i = -1; i <= 1; i++) {
+    const conn = new THREE.Mesh(
+      new THREE.BoxGeometry(0.008, 0.005, 0.003),
+      new THREE.MeshStandardMaterial({ color: 0xcccccc, roughness: 0.3, metalness: 0.9 })
+    );
+    conn.position.set(i * 0.015, 0.005, 0.022);
+    fcGrp.add(conn);
+  }
+  fcGrp.position.set(0, 0.015, 0);
+  droneGroup.add(fcGrp);
+  internalGroups.push({ grp: fcGrp, explodeY: 0.15, explodeZ: 0 });
+
+  // IMU (MPU6050) — tiny chip on FC
+  const imuGrp = new THREE.Group();
+  const imuChip = new THREE.Mesh(
+    new THREE.BoxGeometry(0.008, 0.003, 0.008),
+    new THREE.MeshStandardMaterial({ color: 0x005533, roughness: 0.3, metalness: 0.5, emissive: 0x003322, emissiveIntensity: 0.2 })
+  );
+  imuGrp.add(imuChip); partMeshes.imu.push(imuChip);
+  const imuLabel = new THREE.Mesh(
+    new THREE.BoxGeometry(0.006, 0.001, 0.006),
+    new THREE.MeshStandardMaterial({ color: 0x00ff88, roughness: 0.5, emissive: 0x00ff88, emissiveIntensity: 0.5 })
+  );
+  imuLabel.position.y = 0.002;
+  imuGrp.add(imuLabel); partMeshes.imu.push(imuLabel);
+  imuGrp.position.set(0.015, 0.015, 0.005);
+  droneGroup.add(imuGrp);
+  internalGroups.push({ grp: imuGrp, explodeY: 0.20, explodeZ: 0.08 });
+
+  // Magnetometer (HMC5883L) — tiny chip
+  const magGrp = new THREE.Group();
+  const magChip = new THREE.Mesh(
+    new THREE.BoxGeometry(0.006, 0.003, 0.006),
+    new THREE.MeshStandardMaterial({ color: 0x553300, roughness: 0.3, metalness: 0.5, emissive: 0x553300, emissiveIntensity: 0.2 })
+  );
+  magGrp.add(magChip); partMeshes.mag.push(magChip);
+  const magLabel = new THREE.Mesh(
+    new THREE.BoxGeometry(0.004, 0.001, 0.004),
+    new THREE.MeshStandardMaterial({ color: 0xff8844, roughness: 0.5, emissive: 0xff8844, emissiveIntensity: 0.5 })
+  );
+  magLabel.position.y = 0.002;
+  magGrp.add(magLabel); partMeshes.mag.push(magLabel);
+  magGrp.position.set(-0.015, 0.015, 0.005);
+  droneGroup.add(magGrp);
+  internalGroups.push({ grp: magGrp, explodeY: 0.20, explodeZ: -0.08 });
+
+  // Barometer (BMP280) — tiny chip
+  const baroGrp = new THREE.Group();
+  const baroChip = new THREE.Mesh(
+    new THREE.BoxGeometry(0.005, 0.003, 0.005),
+    new THREE.MeshStandardMaterial({ color: 0x224488, roughness: 0.3, metalness: 0.4, emissive: 0x112244, emissiveIntensity: 0.2 })
+  );
+  baroGrp.add(baroChip); partMeshes.baro.push(baroChip);
+  // Vent hole
+  const baroVent = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.001, 0.001, 0.002, 6),
+    new THREE.MeshStandardMaterial({ color: 0x44aaff, emissive: 0x44aaff, emissiveIntensity: 0.5 })
+  );
+  baroVent.position.y = 0.002;
+  baroGrp.add(baroVent); partMeshes.baro.push(baroVent);
+  baroGrp.position.set(-0.02, 0.015, -0.01);
+  droneGroup.add(baroGrp);
+  internalGroups.push({ grp: baroGrp, explodeY: 0.22, explodeZ: -0.12 });
+
+  // ESCs (4×) — small boards near arm mounts
+  const escAngles = [45, 135, 225, 315];
+  escAngles.forEach((angle, i) => {
+    const escGrp = new THREE.Group();
+    const escBoard = new THREE.Mesh(
+      new THREE.BoxGeometry(0.022, 0.005, 0.015),
+      new THREE.MeshStandardMaterial({ color: 0x1a1a33, roughness: 0.4, metalness: 0.4 })
+    );
+    escGrp.add(escBoard); partMeshes.escs.push(escBoard);
+    // FET chips
+    for (let f = 0; f < 3; f++) {
+      const fet = new THREE.Mesh(
+        new THREE.BoxGeometry(0.004, 0.003, 0.004),
+        new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.2, metalness: 0.9 })
+      );
+      fet.position.set((f - 1) * 0.006, 0.004, 0);
+      escGrp.add(fet);
+    }
+    const rad = angle * Math.PI / 180;
+    escGrp.position.set(Math.cos(rad) * 0.06, 0, -Math.sin(rad) * 0.06);
+    escGrp.rotation.y = rad;
+    droneGroup.add(escGrp);
+    const eDir = i < 2 ? 0.1 : -0.1;
+    internalGroups.push({ grp: escGrp, explodeY: -0.10, explodeZ: eDir });
+  });
+}
+
+// ─── Build drone ────────────────────────────────────────────────────────────
+buildBody();
+[45, 135, 225, 315].forEach((angle, i) => buildArm(angle, i));
+buildMotorProp(45, 1);
+buildMotorProp(135, -1);
+buildMotorProp(225, 1);
+buildMotorProp(315, -1);
+buildAntennas();
+buildPayload();
+buildLegs();
+buildInternals();
+
+// ─── Lighting ────────────────────────────────────────────────────────────────
+const ambient = new THREE.AmbientLight(0x102030, 0.8);
+scene.add(ambient);
+
+const keyLight = new THREE.DirectionalLight(0xc8e8ff, 2.5);
+keyLight.position.set(2, 3, 2);
+keyLight.castShadow = true;
+keyLight.shadow.mapSize.set(2048, 2048);
+scene.add(keyLight);
+
+const fillLight = new THREE.DirectionalLight(0x2040a0, 0.8);
+fillLight.position.set(-2, 1, -2);
+scene.add(fillLight);
+
+const rimLight = new THREE.DirectionalLight(0x00b4d8, 0.6);
+rimLight.position.set(0, -1, -3);
+scene.add(rimLight);
+
+const bottomLight = new THREE.PointLight(0x001530, 0.5, 2);
+bottomLight.position.set(0, -0.5, 0);
+scene.add(bottomLight);
+
+// LED point lights
+const ledLight1 = new THREE.PointLight(0x0088cc, 0.8, 0.3);
+ledLight1.position.set(0, 0, 0.08);
+droneGroup.add(ledLight1);
+
+const ledLight2 = new THREE.PointLight(0x0088cc, 0.8, 0.3);
+ledLight2.position.set(0.09, 0, 0);
+droneGroup.add(ledLight2);
+
+// Ground plane (shadow receiver)
+const groundGeo = new THREE.PlaneGeometry(5, 5);
+const groundMat = new THREE.ShadowMaterial({ opacity: 0.3 });
+const ground = new THREE.Mesh(groundGeo, groundMat);
+ground.rotation.x = -Math.PI / 2;
+ground.position.y = -0.35;
+ground.receiveShadow = true;
+scene.add(ground);
+
+// ─── OrbitControls (manual) ───────────────────────────────────────────────────
+let isDragging = false;
+let isRightDrag = false;
+let lastX = 0, lastY = 0;
+let spherical = { theta: Math.PI / 4, phi: Math.PI / 3, radius: 1.2 };
+let target = new THREE.Vector3(0, -0.1, 0);
+let autoRotate = true;
+
+function updateCamera() {
+  const x = spherical.radius * Math.sin(spherical.phi) * Math.sin(spherical.theta);
+  const y = spherical.radius * Math.cos(spherical.phi);
+  const z = spherical.radius * Math.sin(spherical.phi) * Math.cos(spherical.theta);
+  camera.position.set(x + target.x, y + target.y, z + target.z);
+  camera.lookAt(target);
+
+  // Update HUD
+  const az = ((spherical.theta * 180 / Math.PI) % 360 + 360) % 360;
+  const el = 90 - spherical.phi * 180 / Math.PI;
+  document.getElementById('hud-az').textContent = az.toFixed(0).padStart(3, '0') + '°';
+  document.getElementById('hud-el').textContent = (el >= 0 ? '+' : '') + el.toFixed(0) + '°';
+}
+
+updateCamera();
+
+wrap.addEventListener('mousedown', e => {
+  isDragging = true;
+  isRightDrag = e.button === 2;
+  lastX = e.clientX; lastY = e.clientY;
+  autoRotate = false;
+  document.getElementById('toggle-autorot').classList.remove('on');
+});
+
+wrap.addEventListener('contextmenu', e => e.preventDefault());
+
+window.addEventListener('mouseup', () => { isDragging = false; });
+
+window.addEventListener('mousemove', e => {
+  if (!isDragging) return;
+  const dx = e.clientX - lastX;
+  const dy = e.clientY - lastY;
+  lastX = e.clientX; lastY = e.clientY;
+
+  if (isRightDrag) {
+    // Pan
+    const panSpeed = 0.001 * spherical.radius;
+    const right = new THREE.Vector3();
+    const up = new THREE.Vector3();
+    camera.matrix.extractBasis(right, up, new THREE.Vector3());
+    target.addScaledVector(right, -dx * panSpeed);
+    target.addScaledVector(up, dy * panSpeed);
+  } else {
+    // Orbit
+    spherical.theta -= dx * 0.007;
+    spherical.phi = Math.max(0.1, Math.min(Math.PI - 0.1, spherical.phi + dy * 0.007));
+  }
+  updateCamera();
+});
+
+wrap.addEventListener('wheel', e => {
+  e.preventDefault();
+  spherical.radius = Math.max(0.3, Math.min(2.5, spherical.radius + e.deltaY * 0.001));
+  updateCamera();
+}, { passive: false });
+
+// Touch support
+let lastTouchX = 0, lastTouchY = 0;
+let lastPinchDist = 0;
+
+wrap.addEventListener('touchstart', e => {
+  if (e.touches.length === 1) {
+    lastTouchX = e.touches[0].clientX;
+    lastTouchY = e.touches[0].clientY;
+    autoRotate = false;
+  } else if (e.touches.length === 2) {
+    lastPinchDist = Math.hypot(
+      e.touches[0].clientX - e.touches[1].clientX,
+      e.touches[0].clientY - e.touches[1].clientY
+    );
+  }
+});
+
+wrap.addEventListener('touchmove', e => {
+  e.preventDefault();
+  if (e.touches.length === 1) {
+    const dx = e.touches[0].clientX - lastTouchX;
+    const dy = e.touches[0].clientY - lastTouchY;
+    lastTouchX = e.touches[0].clientX;
+    lastTouchY = e.touches[0].clientY;
+    spherical.theta -= dx * 0.01;
+    spherical.phi = Math.max(0.1, Math.min(Math.PI - 0.1, spherical.phi + dy * 0.01));
+    updateCamera();
+  } else if (e.touches.length === 2) {
+    const d = Math.hypot(
+      e.touches[0].clientX - e.touches[1].clientX,
+      e.touches[0].clientY - e.touches[1].clientY
+    );
+    spherical.radius = Math.max(0.3, Math.min(2.5, spherical.radius - (d - lastPinchDist) * 0.003));
+    lastPinchDist = d;
+    updateCamera();
+  }
+}, { passive: false });
+
+// ─── Animation ────────────────────────────────────────────────────────────────
+let propSpinEnabled = true;
+let ledPulseEnabled = true;
+let wireframeMode = false;
+let explodeMode = false;
+let explodeFactor = 0;
+let targetExplode = 0;
+let highlightedPart = 'none';
+let labelsEnabled = false;
+
+// Label definitions: name + index into internalGroups
+// Order: buildPayload adds [0]=powerbank [1]=siggen [2]=probe
+// buildInternals adds [3]=battery [4]=FC [5]=IMU [6]=mag [7]=baro [8-11]=ESCs
+const labelDefs = [
+  { name: 'POWER BANK', idx: 0 },
+  { name: 'SIGNAL GENERATOR', idx: 1 },
+  { name: 'PROBE + WAVEGUIDE', idx: 2 },
+  { name: '6S LIPO BATTERY', idx: 3 },
+  { name: 'FLIGHT CONTROLLER', idx: 4 },
+  { name: 'IMU (MPU6050)', idx: 5 },
+  { name: 'MAGNETOMETER', idx: 6 },
+  { name: 'BAROMETER', idx: 7 },
+  { name: 'ESC #1', idx: 8 },
+  { name: 'ESC #2', idx: 9 },
+  { name: 'ESC #3', idx: 10 },
+  { name: 'ESC #4', idx: 11 },
+];
+const labelsContainer = document.getElementById('labels-container');
+
+let fpsCounter = 0, fpsLast = performance.now(), fps = 60;
+let clock = new THREE.Clock();
+
+const basePositions = {
+  arms: armGroups.map(g => g.position.clone()),
+  motorY: propGroups.map(p => p.position.y),
+  internals: internalGroups.map(ig => ig.grp.position.clone())
+};
+
+function animate() {
+  requestAnimationFrame(animate);
+  const t = clock.getElapsedTime();
+  const delta = clock.getDelta ? 0.016 : 0.016;
+
+  // FPS
+  fpsCounter++;
+  const now = performance.now();
+  if (now - fpsLast > 500) {
+    fps = Math.round(fpsCounter * 1000 / (now - fpsLast));
+    document.getElementById('fps-display').textContent = fps;
+    fpsCounter = 0; fpsLast = now;
+  }
+
+  // Auto rotate
+  if (autoRotate) {
+    spherical.theta += 0.004;
+    updateCamera();
+  }
+
+  // Propeller spin
+  if (propSpinEnabled) {
+    propGroups.forEach((pg, i) => {
+      pg.rotation.y += (i % 2 === 0 ? 0.25 : -0.25);
+    });
+  }
+
+  // LED pulse
+  if (ledPulseEnabled) {
+    const pulse = 0.6 + 0.4 * Math.sin(t * 4);
+    matAccent.emissiveIntensity = pulse * 1.5;
+    ledLight1.intensity = pulse * 1.0;
+    ledLight2.intensity = pulse * 0.8;
+  }
+
+  // Subtle hover float
+  droneGroup.position.y = Math.sin(t * 1.2) * 0.008;
+  droneGroup.rotation.x = Math.sin(t * 0.8) * 0.012;
+
+  // Explode animation
+  explodeFactor += (targetExplode - explodeFactor) * 0.05;
+  if (explodeMode || explodeFactor > 0.01) {
+    // Arms spread outward
+    armGroups.forEach((grp, i) => {
+      const angle = (i * Math.PI / 2) + Math.PI / 4;
+      grp.position.x = Math.cos(angle) * explodeFactor * 0.15;
+      grp.position.z = -Math.sin(angle) * explodeFactor * 0.15;
+      grp.position.y = 0.005 + explodeFactor * 0.05;
+    });
+    // Props float up
+    propGroups.forEach((grp, i) => {
+      grp.position.y = 0.03 + explodeFactor * 0.12;
+    });
+    // Internal components spread out
+    internalGroups.forEach((ig, i) => {
+      const base = basePositions.internals[i];
+      ig.grp.position.x = base.x + explodeFactor * (ig.explodeZ || 0);
+      ig.grp.position.y = base.y + explodeFactor * ig.explodeY;
+      ig.grp.position.z = base.z + explodeFactor * (ig.explodeZ || 0) * 0.5;
+    });
+  } else {
+    // Reset internals to base when not exploded
+    internalGroups.forEach((ig, i) => {
+      const base = basePositions.internals[i];
+      ig.grp.position.copy(base);
+    });
+  }
+
+  // Update component labels (radial leader lines + badges)
+  const leaderCanvas = document.getElementById('leader-canvas');
+  const lctx = leaderCanvas.getContext('2d');
+  if (labelsEnabled && explodeFactor > 0.1) {
+    const w = wrap.clientWidth, h = wrap.clientHeight;
+    if (leaderCanvas.width !== w || leaderCanvas.height !== h) {
+      leaderCanvas.width = w; leaderCanvas.height = h;
+    }
+    lctx.clearRect(0, 0, w, h);
+    const cx = w / 2, cy = h / 2;
+    const DIST = 130; // badge distance from anchor
+    labelDefs.forEach((ld, li) => {
+      let el = document.getElementById('clbl-' + li);
+      if (!el) {
+        el = document.createElement('div');
+        el.className = 'comp-label';
+        el.id = 'clbl-' + li;
+        el.innerHTML = '<span class="dot"></span>' + ld.name;
+        labelsContainer.appendChild(el);
+      }
+      const ig = internalGroups[ld.idx];
+      if (!ig) { el.style.display = 'none'; return; }
+      const worldPos = new THREE.Vector3();
+      ig.grp.getWorldPosition(worldPos);
+      const projected = worldPos.clone().project(camera);
+      if (projected.z > 1) { el.style.display = 'none'; return; }
+      const ax = (projected.x * 0.5 + 0.5) * w;
+      const ay = (-projected.y * 0.5 + 0.5) * h;
+      // Radial direction: from screen center through anchor, outward
+      let rdx = ax - cx, rdy = ay - cy;
+      const rlen = Math.sqrt(rdx * rdx + rdy * rdy) || 1;
+      rdx /= rlen; rdy /= rlen;
+      const bx = ax + rdx * DIST;
+      const by = ay + rdy * DIST;
+      el.style.display = 'block';
+      el.style.transform = `translate(${bx}px, ${by}px) translate(-50%, -50%)`;
+      // Draw leader line
+      lctx.beginPath();
+      lctx.moveTo(ax, ay);
+      lctx.lineTo(bx, by);
+      lctx.strokeStyle = 'rgba(0,180,216,0.5)';
+      lctx.lineWidth = 1;
+      lctx.stroke();
+      // Anchor dot
+      lctx.beginPath();
+      lctx.arc(ax, ay, 3, 0, Math.PI * 2);
+      lctx.fillStyle = '#00b4d8';
+      lctx.fill();
+    });
+    leaderCanvas.style.display = 'block';
+  } else {
+    lctx.clearRect(0, 0, leaderCanvas.width, leaderCanvas.height);
+    leaderCanvas.style.display = 'none';
+    const els = labelsContainer.querySelectorAll('.comp-label');
+    els.forEach(e => e.style.display = 'none');
+  }
+
+  renderer.render(scene, camera);
+}
+animate();
+
+// ─── Controls ────────────────────────────────────────────────────────────────
+function setView(name) {
+  const views = {
+    front:  { theta: 0, phi: Math.PI / 2.5 },
+    rear:   { theta: Math.PI, phi: Math.PI / 2.5 },
+    top:    { theta: Math.PI / 4, phi: 0.15 },
+    bottom: { theta: Math.PI / 4, phi: Math.PI - 0.15 },
+    side:   { theta: Math.PI / 2, phi: Math.PI / 2.5 },
+    iso:    { theta: Math.PI / 4, phi: Math.PI / 3 },
+  };
+  if (views[name]) {
+    const v = views[name];
+    const startTheta = spherical.theta;
+    const startPhi = spherical.phi;
+    const startR = spherical.radius;
+    let progress = 0;
+    const anim = () => {
+      progress += 0.04;
+      if (progress >= 1) progress = 1;
+      const ease = 1 - Math.pow(1 - progress, 3);
+      spherical.theta = startTheta + (v.theta - startTheta) * ease;
+      spherical.phi = startPhi + (v.phi - startPhi) * ease;
+      spherical.radius = startR + (0.9 - startR) * ease;
+      target.lerp(new THREE.Vector3(0, 0, 0), ease * 0.1);
+      updateCamera();
+      if (progress < 1) requestAnimationFrame(anim);
+    };
+    anim();
+    autoRotate = false;
+    document.getElementById('toggle-autorot').classList.remove('on');
+  }
+}
+
+function togglePropSpin() {
+  propSpinEnabled = !propSpinEnabled;
+  document.getElementById('toggle-props').classList.toggle('on', propSpinEnabled);
+}
+
+function toggleAutoRotate() {
+  autoRotate = !autoRotate;
+  document.getElementById('toggle-autorot').classList.toggle('on', autoRotate);
+}
+
+function toggleLEDs() {
+  ledPulseEnabled = !ledPulseEnabled;
+  document.getElementById('toggle-leds').classList.toggle('on', ledPulseEnabled);
+  if (!ledPulseEnabled) {
+    matAccent.emissiveIntensity = 0.5;
+    ledLight1.intensity = 0;
+    ledLight2.intensity = 0;
+  }
+}
+
+function toggleLabels() {
+  labelsEnabled = !labelsEnabled;
+  document.getElementById('toggle-labels').classList.toggle('on', labelsEnabled);
+}
+
+function highlightPart(partName) {
+  highlightedPart = partName;
+  // Reset all parts
+  Object.values(partMeshes).flat().forEach(m => {
+    if (m.material) {
+      m.material.emissiveIntensity = 0;
+      m.material.opacity = 1;
+      m.material.transparent = false;
+    }
+  });
+
+  if (partName !== 'none' && partMeshes[partName]) {
+    // Dim others
+    Object.keys(partMeshes).forEach(key => {
+      if (key !== partName) {
+        partMeshes[key].forEach(m => {
+          if (m.material) {
+            m.material = m.material.clone();
+            m.material.transparent = true;
+            m.material.opacity = 0.25;
+          }
+        });
+      }
+    });
+    // Highlight selected
+    partMeshes[partName].forEach(m => {
+      if (m.material) {
+        m.material = m.material.clone();
+        m.material.emissive = new THREE.Color(0x00b4d8);
+        m.material.emissiveIntensity = 0.4;
+        m.material.opacity = 1;
+        m.material.transparent = false;
+      }
+    });
+  }
+}
+
+// Wireframe toggle
+document.getElementById('btn-wireframe').addEventListener('click', () => {
+  wireframeMode = !wireframeMode;
+  document.getElementById('btn-wireframe').classList.toggle('active', wireframeMode);
+  droneGroup.traverse(obj => {
+    if (obj.isMesh && obj.material) {
+      obj.material.wireframe = wireframeMode;
+    }
+  });
+});
+
+// Explode toggle
+document.getElementById('btn-explode').addEventListener('click', () => {
+  explodeMode = !explodeMode;
+  targetExplode = explodeMode ? 1 : 0;
+  document.getElementById('btn-explode').classList.toggle('active', explodeMode);
+});
+
+// Reset
+document.getElementById('btn-reset').addEventListener('click', () => {
+  spherical = { theta: Math.PI / 4, phi: Math.PI / 3, radius: 1.2 };
+  target.set(0, -0.1, 0);
+  updateCamera();
+  autoRotate = true;
+  document.getElementById('toggle-autorot').classList.add('on');
+  highlightPart('none');
+});
+
+// Zoom
+document.getElementById('btn-zoom-in').addEventListener('click', () => {
+  spherical.radius = Math.max(0.3, spherical.radius - 0.15);
+  updateCamera();
+});
+
+document.getElementById('btn-zoom-out').addEventListener('click', () => {
+  spherical.radius = Math.min(2.5, spherical.radius + 0.15);
+  updateCamera();
+});
+
+// Screenshot
+document.getElementById('btn-screenshot').addEventListener('click', () => {
+  renderer.render(scene, camera);
+  const link = document.createElement('a');
+  link.download = 'enord-inspector-lite.png';
+  link.href = canvas.toDataURL('image/png');
+  link.click();
+});
+</script>
+</body>
+</html>
